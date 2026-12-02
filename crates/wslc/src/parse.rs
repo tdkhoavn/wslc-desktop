@@ -1,0 +1,154 @@
+//! Pure parsers for wslc output. wslc prints one JSON object per line and prints
+//! nothing at all for an empty list, so every list parser accepts empty input.
+
+use crate::model::*;
+use crate::Error;
+use serde::Deserialize;
+
+fn json_lines<'a, T: Deserialize<'a>>(out: &'a str) -> Result<Vec<T>, Error> {
+    out.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| serde_json::from_str(l).map_err(|e| Error::Parse(format!("{e}: {l}"))))
+        .collect()
+}
+
+pub fn version(out: &str) -> Result<Version, Error> {
+    #[derive(Deserialize)]
+    struct Raw {
+        #[serde(rename = "Client")]
+        client: Client,
+    }
+    #[derive(Deserialize)]
+    struct Client {
+        #[serde(rename = "Version")]
+        version: String,
+    }
+    let raw: Raw = serde_json::from_str(out.trim()).map_err(|e| Error::Parse(e.to_string()))?;
+    Version::parse(&raw.client.version)
+        .ok_or_else(|| Error::Parse(format!("bad version {:?}", raw.client.version)))
+}
+
+pub fn containers(out: &str) -> Result<Vec<Container>, Error> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Raw {
+        #[serde(rename = "ID")]
+        id: String,
+        names: String,
+        image: String,
+        state: String,
+        status: String,
+        created_at: String,
+        #[serde(default)]
+        ports: String,
+    }
+    Ok(json_lines::<Raw>(out)?
+        .into_iter()
+        .map(|r| Container {
+            id: r.id,
+            name: r.names.split(',').next().unwrap_or_default().to_owned(),
+            image: r.image,
+            state: ContainerState::parse(&r.state),
+            status: r.status,
+            created_at: r.created_at,
+            ports: published_ports(&r.ports),
+        })
+        .collect())
+}
+
+/// Parses wslc's port column, e.g. `127.0.0.1:18080->80/tcp, 0.0.0.0:443->443/tcp`.
+/// Exposed-but-unpublished entries like `80/tcp` are skipped.
+pub fn published_ports(s: &str) -> Vec<PublishedPort> {
+    s.split(',')
+        .filter_map(|entry| {
+            let (host, container) = entry.trim().split_once("->")?;
+            let (host_ip, host_port) = host.rsplit_once(':')?;
+            let (container_port, protocol) = container.split_once('/').unwrap_or((container, "tcp"));
+            Some(PublishedPort {
+                host_ip: host_ip.trim_matches(['[', ']']).to_owned(),
+                host_port: host_port.parse().ok()?,
+                container_port: container_port.parse().ok()?,
+                protocol: protocol.to_owned(),
+            })
+        })
+        .collect()
+}
+
+pub fn images(out: &str) -> Result<Vec<Image>, Error> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Raw {
+        #[serde(rename = "ID")]
+        id: String,
+        repository: String,
+        tag: String,
+        size: String,
+        #[serde(default)]
+        created_since: String,
+        #[serde(default)]
+        containers: String,
+    }
+    Ok(json_lines::<Raw>(out)?
+        .into_iter()
+        .map(|r| Image {
+            id: r.id,
+            repository: r.repository,
+            tag: r.tag,
+            size: r.size,
+            created_since: r.created_since,
+            containers: r.containers.parse().ok(),
+        })
+        .collect())
+}
+
+pub fn event(line: &str) -> Result<SessionEvent, Error> {
+    #[derive(Deserialize)]
+    struct Raw {
+        #[serde(rename = "Type")]
+        object: String,
+        #[serde(rename = "Action")]
+        action: String,
+        #[serde(rename = "Actor")]
+        actor: Actor,
+    }
+    #[derive(Deserialize)]
+    struct Actor {
+        #[serde(rename = "ID")]
+        id: String,
+        #[serde(rename = "Attributes", default)]
+        attributes: std::collections::HashMap<String, String>,
+    }
+    let raw: Raw = serde_json::from_str(line.trim()).map_err(|e| Error::Parse(format!("{e}: {line}")))?;
+    Ok(SessionEvent {
+        object: raw.object,
+        action: raw.action,
+        id: raw.actor.id,
+        name: raw.actor.attributes.get("name").cloned(),
+    })
+}
+
+pub fn log_line(source: LogSource, line: &str, timestamps: bool) -> LogLine {
+    let (timestamp, text) = match timestamps.then(|| line.split_once(' ')).flatten() {
+        Some((ts, rest)) => (Some(ts.to_owned()), rest),
+        None => (None, line),
+    };
+    LogLine { source, timestamp, text: text.to_owned() }
+}
+
+/// Turns wslc's stderr into an error. wslc prints the message, then `Error code: WSLC_E_...`,
+/// then a boilerplate "consider filing an issue" line.
+pub fn command_error(stderr: &str, stdout: &str) -> Error {
+    let code = stderr
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Error code:"))
+        .map(|c| c.trim().to_owned());
+    let message = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("Error code:") && !l.starts_with("If this error was unexpected"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let message = if message.is_empty() { stdout.trim().to_owned() } else { message };
+    Error::Command { code, message }
+}

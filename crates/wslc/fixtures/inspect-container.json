@@ -1,0 +1,74 @@
+[
+  {
+    "Config": {
+      "Cmd": [
+        "sh",
+        "-c",
+        "for i in 1 2 3; do echo \"line $i\"; echo \"err $i\" >&2; done; sleep 600"
+      ],
+      "Entrypoint": null,
+      "Env": [
+        "FOO=bar",
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "Healthcheck": null,
+      "Image": "alpine:3.20",
+      "Labels": {
+        "app": "fixture"
+      },
+      "StopTimeout": null,
+      "User": "",
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-02T17:07:55.890418844Z",
+    "HostConfig": {
+      "CapAdd": [],
+      "CapDrop": [],
+      "Memory": 0,
+      "NanoCpus": 0,
+      "NetworkMode": "bridge",
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "no"
+      },
+      "Ulimits": []
+    },
+    "Id": "cf6f6c5167a6a0511d7c5975b84accfa27e2d2bb294070500698694ccb5374d2",
+    "Image": "sha256:bf8527eb54c3680e728d5b4b383a8ba730d72dae7236fbc8dff97ed6b224a731",
+    "Labels": {
+      "app": "fixture"
+    },
+    "Mounts": [],
+    "Name": "/wslc-desktop-fixture",
+    "NetworkSettings": {
+      "Networks": {
+        "bridge": {
+          "Aliases": [],
+          "DriverOpts": {},
+          "Gateway": "172.17.0.1",
+          "IPAMConfig": null,
+          "IPAddress": "172.17.0.2",
+          "IPPrefixLen": 16,
+          "Links": [],
+          "MacAddress": "02:42:ac:11:00:02"
+        }
+      }
+    },
+    "Ports": {
+      "80/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "18080"
+        }
+      ]
+    },
+    "State": {
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Health": null,
+      "Running": true,
+      "StartedAt": "2026-12-02T17:07:56.142708824Z",
+      "Status": "running"
+    }
+  }
+]
