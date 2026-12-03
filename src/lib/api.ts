@@ -64,6 +64,8 @@ export type Environment =
 
 export type ContainerAction = "start" | "stop" | "restart" | "kill";
 
+export type SessionState = "running" | "stopped";
+
 export function errorMessage(e: unknown): string {
   if (e && typeof e === "object" && "message" in e) return String((e as CmdError).message);
   return String(e);
@@ -75,6 +77,11 @@ export function imageRef(i: Image): string {
 
 export const api = {
   environment: () => invoke<Environment>("environment"),
+  /** Never starts the Session. */
+  sessionState: () => invoke<SessionState>("session_state"),
+  startSession: () => invoke<void>("session_start"),
+  stopSession: () => invoke<void>("session_stop"),
+  /** Starts the Session if it is stopped: only call while it is running. */
   snapshot: () => invoke<Snapshot>("snapshot"),
   containerAction: (id: string, action: ContainerAction) => invoke<void>("container_action", { id, action }),
   removeContainer: (id: string, force: boolean) => invoke<void>("remove_container", { id, force }),
@@ -96,6 +103,11 @@ export const api = {
     ch.onmessage = onLines;
     const stream = await invoke<number>("logs_start", { id, timestamps, onLines: ch });
     return () => void invoke("stream_stop", { stream });
+  },
+
+  /** Session State changes pushed by the Rust watcher. */
+  onSessionState(cb: (s: SessionState) => void): Promise<UnlistenFn> {
+    return listen<SessionState>("session-state", (e) => cb(e.payload));
   },
 
   /** Snapshots pushed by the Rust watcher whenever the Session changes. */

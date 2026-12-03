@@ -100,6 +100,29 @@ impl Wslc {
         parse::version(&self.output(["version", "--format", "json"]).await?)
     }
 
+    /// The name wslc gives the current user's Default Session.
+    pub fn default_session_name() -> String {
+        format!("wslc-cli-{}", std::env::var("USERNAME").unwrap_or_default())
+    }
+
+    /// Whether the Default Session is running. Safe to call at any time: it never starts it.
+    pub async fn session_state(&self) -> Result<SessionState> {
+        let info = self.output(["info", "--format", "json"]).await?;
+        parse::session_state(&info, &Self::default_session_name())
+    }
+
+    /// Starts the Default Session. wslc has no explicit start command; any command that
+    /// needs the Session creates it, so we use the cheapest one.
+    pub async fn start_session(&self) -> Result<()> {
+        self.output(["list", "--quiet"]).await.map(drop)
+    }
+
+    /// Terminates the Default Session's VM. Running Containers stop; Images and
+    /// Containers persist in its storage.
+    pub async fn stop_session(&self) -> Result<()> {
+        self.output(["system", "session", "terminate"]).await.map(drop)
+    }
+
     /// All Containers in the Default Session, running or not.
     pub async fn containers(&self) -> Result<Vec<Container>> {
         parse::containers(&self.output(["list", "--all", "--no-trunc", "--format", "json"]).await?)

@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::async_runtime::JoinHandle;
 use tauri::ipc::Channel;
-use tauri::State;
-use wslc::{Container, ContainerAction, Image, LogLine, RunSpec, Version, Wslc};
+use tauri::{AppHandle, State};
+use wslc::{Container, ContainerAction, Image, LogLine, RunSpec, SessionState, Version, Wslc};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +48,29 @@ pub async fn environment(state: State<'_, AppState>) -> CmdResult<Environment> {
         Ok(v) => Environment::TooOld { version: v.to_string(), minimum: Version::MINIMUM.to_string() },
         Err(e) => Environment::Error { message: e.to_string() },
     })
+}
+
+/// Current Default Session state; never starts the Session.
+#[tauri::command]
+pub async fn session_state(state: State<'_, AppState>) -> CmdResult<SessionState> {
+    Ok(wslc(&state)?.session_state().await?)
+}
+
+#[tauri::command]
+pub async fn session_start(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    wslc(&state)?.start_session().await?;
+    state.watcher.restart(app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn session_stop(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    // Stop watching first: a refresh racing with the terminate would start the Session again.
+    state.watcher.stop();
+    state.streams.stop_all();
+    let result = wslc(&state)?.stop_session().await;
+    state.watcher.start(app);
+    Ok(result?)
 }
 
 #[derive(Clone, Serialize)]

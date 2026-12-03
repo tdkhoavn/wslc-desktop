@@ -15,6 +15,14 @@ fn version() {
 }
 
 #[test]
+fn session_state() {
+    assert_eq!(parse::session_state(&fixture("info-running.json"), "wslc-cli-alice").unwrap(), SessionState::Running);
+    assert_eq!(parse::session_state(&fixture("info-running.json"), "WSLC-CLI-Alice").unwrap(), SessionState::Running);
+    assert_eq!(parse::session_state(&fixture("info-running.json"), "wslc-cli-bob").unwrap(), SessionState::Stopped);
+    assert_eq!(parse::session_state(&fixture("info-stopped.json"), "wslc-cli-alice").unwrap(), SessionState::Stopped);
+}
+
+#[test]
 fn running_container() {
     let cs = parse::containers(&fixture("list-all-notrunc.jsonl")).unwrap();
     assert_eq!(cs.len(), 1);

@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { api, errorMessage, imageRef, type Container, type ContainerAction, type Environment, type Image, type LogLine } from "$lib/api";
+  import { api, errorMessage, imageRef, type Container, type ContainerAction, type Environment, type Image, type LogLine, type SessionState } from "$lib/api";
   import Confirm, { type ConfirmRequest } from "$lib/Confirm.svelte";
   import ContainerDetail from "$lib/ContainerDetail.svelte";
   import EnvGate from "$lib/EnvGate.svelte";
   import RunDialog from "$lib/RunDialog.svelte";
 
   let env = $state<Environment | null>(null);
+  let session = $state<SessionState | null>(null);
+  let sessionAction = $state<"starting" | "stopping" | null>(null);
   let view = $state<"containers" | "images">("containers");
   let containers = $state.raw<Container[]>([]);
   let images = $state.raw<Image[]>([]);
@@ -33,10 +35,28 @@
     } catch (e) {
       env = { status: "error", message: errorMessage(e) };
     }
-    if (env.status === "ok") await refresh();
+    if (env.status !== "ok") return;
+    try {
+      setSession(await api.sessionState());
+    } catch (e) {
+      sessionError = errorMessage(e);
+    }
+    await refresh();
   }
 
+  function setSession(s: SessionState) {
+    session = s;
+    if (s === "stopped") {
+      containers = [];
+      images = [];
+      selectedId = null;
+      loaded = false;
+    }
+  }
+
+  // Listing containers would start a stopped Session, so only read while it runs.
   async function refresh() {
+    if (session !== "running") return;
     try {
       const s = await api.snapshot();
       containers = s.containers;
@@ -69,6 +89,40 @@
     return new Promise((resolve) => {
       confirmReq = { title, message, confirmLabel, resolve: (ok) => { confirmReq = null; resolve(ok); } };
     });
+  }
+
+  async function startSession() {
+    sessionAction = "starting";
+    try {
+      await api.startSession();
+      setSession("running");
+      await refresh();
+    } catch (e) {
+      showToast(errorMessage(e));
+    } finally {
+      sessionAction = null;
+    }
+  }
+
+  async function stopSession() {
+    if (running > 0) {
+      const names = containers.filter((c) => c.state === "running").map((c) => c.name);
+      const ok = await confirm(
+        "Stop the session?",
+        `${names.length} running container${names.length > 1 ? "s" : ""} will stop: ${names.join(", ")}.\nContainers and images are kept.`,
+        "Stop session",
+      );
+      if (!ok) return;
+    }
+    sessionAction = "stopping";
+    try {
+      await api.stopSession();
+      setSession("stopped");
+    } catch (e) {
+      showToast(errorMessage(e));
+    } finally {
+      sessionAction = null;
+    }
   }
 
   const containerAction = (c: Container, a: ContainerAction) => act(c.id, () => api.containerAction(c.id, a));
@@ -139,11 +193,13 @@
         sessionError = err.message;
       }
     });
+    const unlistenSession = api.onSessionState(setSession);
     // wslc emits no image events, so re-read when the user comes back to the window.
     const onFocus = () => env?.status === "ok" && refresh();
     window.addEventListener("focus", onFocus);
     return () => {
       unlisten.then((u) => u());
+      unlistenSession.then((u) => u());
       window.removeEventListener("focus", onFocus);
     };
   });
@@ -158,12 +214,21 @@
     <aside>
       <div class="brand">WSLC Desktop</div>
       <button class="nav" class:active={view === "containers"} onclick={() => (view = "containers")}>
-        Containers <span class="count">{running}/{containers.length}</span>
+        Containers {#if loaded}<span class="count">{running}/{containers.length}</span>{/if}
       </button>
       <button class="nav" class:active={view === "images"} onclick={() => (view = "images")}>
-        Images <span class="count">{images.length}</span>
+        Images {#if loaded}<span class="count">{images.length}</span>{/if}
       </button>
       <div class="spacer"></div>
+      <div class="session">
+        <span class="dot {session === 'running' ? 'ok' : 'off'}"></span>
+        <span title="Default Session">{session === "running" ? "Running" : session === "stopped" ? "Stopped" : "…"}</span>
+        {#if session === "running"}
+          <button class="icon" disabled={sessionAction !== null} onclick={stopSession}>{sessionAction === "stopping" ? "Stopping…" : "Stop"}</button>
+        {:else if session === "stopped"}
+          <button class="icon" disabled={sessionAction !== null} onclick={startSession}>{sessionAction === "starting" ? "Starting…" : "Start"}</button>
+        {/if}
+      </div>
       <button class="link" onclick={() => api.openSettingsFile().catch((e) => showToast(errorMessage(e)))}>
         Open settings.yaml
       </button>
@@ -175,7 +240,18 @@
         <div class="banner">Could not read the session: {sessionError} <button class="icon" onclick={refresh}>Retry</button></div>
       {/if}
 
-      {#if view === "containers"}
+      {#if session === null}
+        <div class="empty">Checking the session…</div>
+      {:else if session === "stopped"}
+        <div class="stopped">
+          <h2>The session is stopped</h2>
+          <p class="muted">Your containers and images are kept. Start the session to see and manage them.
+            It runs a small Linux VM, which uses memory until you stop it.</p>
+          <button class="primary" disabled={sessionAction !== null} onclick={startSession}>
+            {sessionAction === "starting" ? "Starting…" : "Start session"}
+          </button>
+        </div>
+      {:else if view === "containers"}
         <div class="toolbar">
           <h1>Containers</h1>
           <button class="primary" onclick={() => (runImage = "")}>Run…</button>
@@ -285,6 +361,11 @@
   .nav.active { background: var(--selected); font-weight: 600; }
   .count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .spacer { flex: 1; }
+  .session { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
+  .session span:nth-child(2) { flex: 1; }
+  .stopped { margin: auto; max-width: 420px; text-align: center; padding: 24px; }
+  .stopped h2 { font-size: 17px; margin: 0 0 8px; }
+  .stopped p { line-height: 1.5; margin: 0 0 16px; }
   .link { border: none; background: none; color: var(--accent); text-align: left; padding: 6px 10px; }
   .small { font-size: 11.5px; padding: 4px 10px 0; }
 

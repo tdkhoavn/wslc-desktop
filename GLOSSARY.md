@@ -17,8 +17,8 @@ The per-user Session that the `wslc` CLI creates automatically and uses when no 
 _Avoid_: CLI session, main session
 
 **Session State**:
-Whether a Session's VM is currently Running or Stopped. A Session stops by itself after an idle period; its Images and Containers persist across stops.
-_Avoid_: online/offline
+Whether a Session's VM is currently Running or Stopped. A Session starts when the user starts it (or when any `wslc` command needs it) and stops when it is terminated or WSL shuts down; its Images and Containers persist across stops.
+_Avoid_: online/offline, idle
 
 **Container**:
 A Linux container living in a Session, created from an Image, which may be running or not.

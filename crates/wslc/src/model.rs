@@ -22,6 +22,14 @@ impl std::fmt::Display for Version {
     }
 }
 
+/// Whether the Default Session's VM is up. Reading it never starts the Session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionState {
+    Running,
+    Stopped,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ContainerState {

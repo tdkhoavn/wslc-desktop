@@ -29,6 +29,29 @@ pub fn version(out: &str) -> Result<Version, Error> {
         .ok_or_else(|| Error::Parse(format!("bad version {:?}", raw.client.version)))
 }
 
+/// Reads Session State from `wslc info --format json`, which lists the running
+/// Sessions without starting any.
+pub fn session_state(info: &str, session_name: &str) -> Result<SessionState, Error> {
+    #[derive(Deserialize)]
+    struct Raw {
+        #[serde(rename = "Server")]
+        server: Server,
+    }
+    #[derive(Deserialize)]
+    struct Server {
+        #[serde(rename = "Sessions", default)]
+        sessions: Vec<Session>,
+    }
+    #[derive(Deserialize)]
+    struct Session {
+        #[serde(rename = "Name")]
+        name: String,
+    }
+    let raw: Raw = serde_json::from_str(info.trim()).map_err(|e| Error::Parse(e.to_string()))?;
+    let running = raw.server.sessions.iter().any(|s| s.name.eq_ignore_ascii_case(session_name));
+    Ok(if running { SessionState::Running } else { SessionState::Stopped })
+}
+
 pub fn containers(out: &str) -> Result<Vec<Container>, Error> {
     #[derive(Deserialize)]
     #[serde(rename_all = "PascalCase")]

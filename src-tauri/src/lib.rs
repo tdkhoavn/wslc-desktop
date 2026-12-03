@@ -69,6 +69,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::environment,
+            commands::session_state,
+            commands::session_start,
+            commands::session_stop,
             commands::snapshot,
             commands::container_action,
             commands::remove_container,
