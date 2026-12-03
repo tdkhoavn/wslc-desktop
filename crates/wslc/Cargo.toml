@@ -1,6 +1,6 @@
 [package]
 name = "wslc"
-version = "0.1.0"
+version = "0.2.0"
 description = "Adapter around the wslc CLI (Windows Subsystem for Linux Containers)"
 edition.workspace = true
 license.workspace = true
