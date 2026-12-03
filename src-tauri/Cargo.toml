@@ -1,6 +1,6 @@
 [package]
 name = "wslc-desktop"
-version = "0.2.1"
+version = "0.3.0"
 description = "Unofficial desktop app for managing WSLC containers"
 authors = ["WSLC Desktop contributors"]
 edition.workspace = true

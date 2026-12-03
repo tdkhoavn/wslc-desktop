@@ -4632,7 +4632,7 @@ dependencies = [
 
 [[package]]
 name = "wslc"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "portable-pty",
  "serde",
@@ -4644,7 +4644,7 @@ dependencies = [
 
 [[package]]
 name = "wslc-desktop"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
