@@ -12,23 +12,36 @@
   let follow = $state(true);
   let box: HTMLDivElement | undefined = $state();
 
-  // Re-subscribe only when the container or the timestamp setting changes.
+  // Re-subscribe only when the container changes. Lines always carry timestamps;
+  // the checkbox only shows or hides them.
   $effect(() => {
     const id = containerId;
-    const ts = timestamps;
-    return untrack(() => subscribe(id, ts));
+    return untrack(() => subscribe(id));
   });
 
-  function subscribe(id: string, ts: boolean) {
+  /**
+   * Adds a batch (sorted by the backend) in timestamp order. A stdout or stderr line
+   * can arrive a batch later than newer lines from the other pipe, so insert from the end.
+   */
+  function merge(existing: LogLine[], batch: LogLine[]): LogLine[] {
+    const out = existing.slice();
+    for (const line of batch) {
+      let i = out.length;
+      if (line.timestamp) {
+        while (i > 0 && (out[i - 1].timestamp ?? "") > line.timestamp) i--;
+      }
+      out.splice(i, 0, line);
+    }
+    return out.length > MAX_LINES ? out.slice(out.length - MAX_LINES) : out;
+  }
+
+  function subscribe(id: string) {
     lines = [];
     error = "";
     let stop: (() => void) | null = null;
     let cancelled = false;
     api
-      .followLogs(id, ts, (batch) => {
-        const next = lines.concat(batch);
-        lines = next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next;
-      })
+      .followLogs(id, (batch) => (lines = merge(lines, batch)))
       .then((s) => (cancelled ? s() : (stop = s)))
       .catch((e) => (error = errorMessage(e)));
     return () => {
@@ -62,7 +75,7 @@
   <div class="out mono" bind:this={box} onscroll={onScroll}>
     {#each shown as l, i (i)}
       <div class="line" class:stderr={l.source === "stderr"}>
-        {#if l.timestamp}<span class="ts">{l.timestamp}</span>{/if}{l.text}
+        {#if timestamps && l.timestamp}<span class="ts">{l.timestamp}</span>{/if}{l.text}
       </div>
     {:else}
       <div class="muted">No log output.</div>

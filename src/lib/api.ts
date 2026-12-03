@@ -98,10 +98,10 @@ export const api = {
   },
 
   /** Follows a container's logs; resolves to a function that stops the stream. */
-  async followLogs(id: string, timestamps: boolean, onLines: (ls: LogLine[]) => void): Promise<() => void> {
+  async followLogs(id: string, onLines: (ls: LogLine[]) => void): Promise<() => void> {
     const ch = new Channel<LogLine[]>();
     ch.onmessage = onLines;
-    const stream = await invoke<number>("logs_start", { id, timestamps, onLines: ch });
+    const stream = await invoke<number>("logs_start", { id, onLines: ch });
     return () => void invoke("stream_stop", { stream });
   },
 

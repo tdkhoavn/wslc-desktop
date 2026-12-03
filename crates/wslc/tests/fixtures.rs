@@ -96,6 +96,41 @@ fn log_lines() {
 }
 
 #[test]
+fn timestamps_are_normalized() {
+    assert_eq!(parse::normalize_timestamp("2026-12-03T10:16:12.0131Z"), "2026-12-03T10:16:12.013100000Z");
+    assert_eq!(parse::normalize_timestamp("2026-12-03T10:16:12Z"), "2026-12-03T10:16:12.000000000Z");
+    assert_eq!(parse::normalize_timestamp("2026-12-03T10:16:12.013102940Z"), "2026-12-03T10:16:12.013102940Z");
+    assert_eq!(parse::normalize_timestamp("not-a-time"), "not-a-time");
+}
+
+#[test]
+fn stdout_and_stderr_backlog_is_ordered() {
+    // As the two pipes deliver them: all of stdout, then all of stderr.
+    let mut lines: Vec<LogLine> = fixture("logs-ts.stdout.txt")
+        .lines()
+        .map(|l| parse::log_line(LogSource::Stdout, l, true))
+        .chain(fixture("logs-ts.stderr.txt").lines().map(|l| parse::log_line(LogSource::Stderr, l, true)))
+        .collect();
+    assert_eq!(lines.len(), 53);
+    parse::sort_log_lines(&mut lines);
+    assert!(lines.windows(2).all(|w| w[0].timestamp <= w[1].timestamp));
+    // stderr lines are interleaved with stdout instead of trailing after it.
+    let first_err = lines.iter().position(|l| l.source == LogSource::Stderr).unwrap();
+    assert!(first_err < 10, "first stderr line at {first_err}");
+    // Each stream keeps its own order. (Timestamps are when WSLC read each pipe, so
+    // across streams microsecond-level order is the best available, not exact.)
+    for (source, prefix, count) in [(LogSource::Stdout, "out ", 40), (LogSource::Stderr, "err ", 13)] {
+        let nums: Vec<u32> = lines
+            .iter()
+            .filter(|l| l.source == source)
+            .map(|l| l.text.strip_prefix(prefix).unwrap().parse().unwrap())
+            .collect();
+        assert_eq!(nums.len(), count);
+        assert!(nums.windows(2).all(|w| w[0] < w[1]), "{source:?} out of order: {nums:?}");
+    }
+}
+
+#[test]
 fn run_args() {
     let spec = RunSpec {
         image: "nginx:alpine".into(),

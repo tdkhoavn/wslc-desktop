@@ -182,14 +182,12 @@ impl Wslc {
     }
 
     /// Streams the last `tail` lines of Container Logs, then follows new output.
-    pub fn follow_logs(&self, id: &str, tail: u32, timestamps: bool) -> Result<LineStream<LogLine>> {
+    /// Lines always carry timestamps: they are the only way to order stdout and
+    /// stderr, which arrive on separate pipes (see `parse::sort_log_lines`).
+    pub fn follow_logs(&self, id: &str, tail: u32) -> Result<LineStream<LogLine>> {
         let tail = tail.to_string();
-        let mut args = vec!["logs", "--follow", "--tail", &tail];
-        if timestamps {
-            args.push("--timestamps");
-        }
-        args.push(id);
-        LineStream::spawn(self.command(args), move |src, line| Some(parse::log_line(src, line, timestamps)))
+        let args = ["logs", "--follow", "--timestamps", "--tail", &tail, id];
+        LineStream::spawn(self.command(args), |src, line| Some(parse::log_line(src, line, true)))
     }
 
     /// Pulls an Image, streaming wslc's progress lines (plain text, Docker style).

@@ -170,26 +170,31 @@ impl Streams {
 
 const LOG_TAIL: u32 = 1000;
 const LOG_BATCH: usize = 500;
+const LIVE_GAP: std::time::Duration = std::time::Duration::from_millis(30);
+const BACKLOG_GAP: std::time::Duration = std::time::Duration::from_millis(150);
+/// `--tail` counts lines across both streams, so this is generous.
+const BACKLOG_MAX: usize = 2 * LOG_TAIL as usize;
 
 /// Starts following a Container's logs; batches of lines go to `on_lines`.
 /// Returns a stream ID for `stream_stop`.
 #[tauri::command]
-pub async fn logs_start(
-    state: State<'_, AppState>,
-    id: String,
-    timestamps: bool,
-    on_lines: Channel<Vec<LogLine>>,
-) -> CmdResult<u64> {
-    let mut stream = wslc(&state)?.follow_logs(&id, LOG_TAIL, timestamps)?;
+pub async fn logs_start(state: State<'_, AppState>, id: String, on_lines: Channel<Vec<LogLine>>) -> CmdResult<u64> {
+    let mut stream = wslc(&state)?.follow_logs(&id, LOG_TAIL)?;
     let task = tauri::async_runtime::spawn(async move {
+        // The backlog comes first, but stdout and stderr each arrive whole on their own
+        // pipe. Collect it all (until both pipes go quiet) so it can be ordered as one.
+        let mut backlog_done = false;
         while let Some(first) = stream.next().await {
+            let (gap, max) = if backlog_done { (LIVE_GAP, LOG_BATCH) } else { (BACKLOG_GAP, BACKLOG_MAX) };
+            backlog_done = true;
             let mut batch = vec![first];
-            while batch.len() < LOG_BATCH {
-                match tokio::time::timeout(std::time::Duration::from_millis(30), stream.next()).await {
+            while batch.len() < max {
+                match tokio::time::timeout(gap, stream.next()).await {
                     Ok(Some(l)) => batch.push(l),
                     _ => break,
                 }
             }
+            wslc::parse::sort_log_lines(&mut batch);
             if on_lines.send(batch).is_err() {
                 break;
             }

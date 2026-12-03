@@ -31,7 +31,7 @@ async fn lifecycle() {
     assert_eq!(c.state, ContainerState::Running);
     assert_eq!(c.ports[0].host_port, 18081);
 
-    let mut logs = w.follow_logs(NAME, 10, false).unwrap();
+    let mut logs = w.follow_logs(NAME, 10).unwrap();
     let first = tokio::time::timeout(std::time::Duration::from_secs(10), logs.next()).await.unwrap().unwrap();
     assert_eq!(first.text, "hello");
     drop(logs);

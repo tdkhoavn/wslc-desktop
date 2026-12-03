@@ -153,10 +153,29 @@ pub fn event(line: &str) -> Result<SessionEvent, Error> {
 
 pub fn log_line(source: LogSource, line: &str, timestamps: bool) -> LogLine {
     let (timestamp, text) = match timestamps.then(|| line.split_once(' ')).flatten() {
-        Some((ts, rest)) => (Some(ts.to_owned()), rest),
+        Some((ts, rest)) => (Some(normalize_timestamp(ts)), rest),
         None => (None, line),
     };
     LogLine { source, timestamp, text: text.to_owned() }
+}
+
+/// Pads the fraction of an RFC 3339 UTC timestamp to 9 digits
+/// (`…:56.1434Z` → `…:56.143400000Z`), so timestamps compare correctly as strings.
+/// Docker-style output may drop trailing zeros from the fraction.
+pub fn normalize_timestamp(ts: &str) -> String {
+    let Some(body) = ts.strip_suffix('Z') else { return ts.to_owned() };
+    let (secs, frac) = body.split_once('.').unwrap_or((body, ""));
+    if frac.len() > 9 || !frac.bytes().all(|b| b.is_ascii_digit()) {
+        return ts.to_owned();
+    }
+    format!("{secs}.{frac:0<9}Z")
+}
+
+/// Orders Container Logs by timestamp. stdout and stderr come through separate
+/// pipes, so lines from the two arrive out of order; this puts them back.
+/// Stable, so lines with equal or missing timestamps keep their arrival order.
+pub fn sort_log_lines(lines: &mut [LogLine]) {
+    lines.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
 }
 
 /// Turns wslc's stderr into an error. wslc prints the message, then `Error code: WSLC_E_...`,
