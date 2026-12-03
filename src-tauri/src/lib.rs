@@ -78,6 +78,7 @@ pub fn run() {
             commands::remove_image,
             commands::inspect,
             commands::run_container,
+            commands::preview_command,
             commands::pull_image,
             commands::logs_start,
             commands::stream_stop,

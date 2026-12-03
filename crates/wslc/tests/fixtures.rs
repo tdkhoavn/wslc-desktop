@@ -131,6 +131,25 @@ fn stdout_and_stderr_backlog_is_ordered() {
 }
 
 #[test]
+fn split_command() {
+    let ok = |s: &str| parse::split_command(s).unwrap();
+    assert_eq!(ok("sleep 600"), ["sleep", "600"]);
+    assert_eq!(ok("  sleep   600  "), ["sleep", "600"]);
+    assert_eq!(ok(r#"sh -c "echo hi; sleep 600""#), ["sh", "-c", "echo hi; sleep 600"]);
+    assert_eq!(ok(r#"sh -c 'echo "$HOME"'"#), ["sh", "-c", r#"echo "$HOME""#]);
+    assert_eq!(ok(r#"echo "a \"b\" c""#), ["echo", r#"a "b" c"#]);
+    assert_eq!(ok(r#"echo "C:\temp" '\n'"#), ["echo", r"C:\temp", r"\n"]);
+    assert_eq!(ok(r"echo a\ b"), ["echo", "a b"]);
+    assert_eq!(ok(r#"echo "" x"#), ["echo", "", "x"]);
+    assert_eq!(ok(r#"echo 'it'\''s'"#), ["echo", "it's"]);
+    assert_eq!(ok(r#"--flag="a b""#), ["--flag=a b"]);
+    assert!(ok("   ").is_empty());
+    assert!(parse::split_command(r#"echo "abc"#).unwrap_err().contains("double quote"));
+    assert!(parse::split_command("echo 'abc").unwrap_err().contains("single quote"));
+    assert!(parse::split_command(r"echo \").unwrap_err().contains("backslash"));
+}
+
+#[test]
 fn run_args() {
     let spec = RunSpec {
         image: "nginx:alpine".into(),

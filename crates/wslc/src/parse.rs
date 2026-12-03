@@ -178,6 +178,73 @@ pub fn sort_log_lines(lines: &mut [LogLine]) {
     lines.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
 }
 
+/// Splits a command line typed by the user into arguments, the way a POSIX shell
+/// would, without expanding anything (no variables, globs or substitutions):
+/// whitespace separates arguments; `'…'` is literal; inside `"…"` a backslash
+/// escapes only `$`, `` ` ``, `"`, `\` and newline; elsewhere `\x` means `x`.
+/// The command runs in a Linux container, so these are the rules users expect.
+pub fn split_command(line: &str) -> Result<Vec<String>, String> {
+    let mut args = Vec::new();
+    let mut cur = String::new();
+    let mut in_arg = false; // distinguishes `""` (an empty argument) from no argument
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            c if c.is_whitespace() => {
+                if in_arg {
+                    args.push(std::mem::take(&mut cur));
+                    in_arg = false;
+                }
+            }
+            '\'' => {
+                in_arg = true;
+                loop {
+                    match chars.next() {
+                        Some('\'') => break,
+                        Some(c) => cur.push(c),
+                        None => return Err("unterminated single quote (')".into()),
+                    }
+                }
+            }
+            '"' => {
+                in_arg = true;
+                loop {
+                    match chars.next() {
+                        Some('"') => break,
+                        Some('\\') => match chars.next() {
+                            Some(c @ ('$' | '`' | '"' | '\\')) => cur.push(c),
+                            Some('\n') => {}
+                            Some(c) => {
+                                cur.push('\\');
+                                cur.push(c);
+                            }
+                            None => return Err("unterminated double quote (\")".into()),
+                        },
+                        Some(c) => cur.push(c),
+                        None => return Err("unterminated double quote (\")".into()),
+                    }
+                }
+            }
+            '\\' => {
+                in_arg = true;
+                match chars.next() {
+                    Some('\n') => {}
+                    Some(c) => cur.push(c),
+                    None => return Err("nothing to escape after the trailing backslash (\\)".into()),
+                }
+            }
+            c => {
+                in_arg = true;
+                cur.push(c);
+            }
+        }
+    }
+    if in_arg {
+        args.push(cur);
+    }
+    Ok(args)
+}
+
 /// Turns wslc's stderr into an error. wslc prints the message, then `Error code: WSLC_E_...`,
 /// then a boilerplate "consider filing an issue" line.
 pub fn command_error(stderr: &str, stdout: &str) -> Error {

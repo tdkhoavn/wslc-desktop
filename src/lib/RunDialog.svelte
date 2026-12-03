@@ -19,6 +19,19 @@
 
   const lines = (s: string) => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
+  // Show how the command line will be split, so quoting mistakes are visible before Run.
+  let commandArgs = $state<string[]>([]);
+  let commandError = $state("");
+  $effect(() => {
+    const line = command;
+    let stale = false;
+    api
+      .previewCommand(line)
+      .then((args) => !stale && ((commandArgs = args), (commandError = "")))
+      .catch((e) => !stale && ((commandArgs = []), (commandError = errorMessage(e))));
+    return () => (stale = true);
+  });
+
   async function submit(e: Event) {
     e.preventDefault();
     busy = true;
@@ -30,8 +43,7 @@
         ports: lines(ports),
         env: lines(env),
         volumes: lines(volumes),
-        // Simple whitespace split; quote-aware parsing is not supported yet.
-        command: command.trim() ? command.trim().split(/\s+/) : [],
+        command,
       });
       onStarted(id);
     } catch (err) {
@@ -55,11 +67,19 @@
       <textarea rows="2" bind:value={env}></textarea></label>
     <label>Volumes <span class="hint">one per line, C:\host\folder:/container/path</span>
       <textarea rows="2" bind:value={volumes}></textarea></label>
-    <label>Command <input bind:value={command} placeholder="optional, overrides the image's default" /></label>
+    <label>Command <span class="hint">optional, overrides the image's default; quote like a shell: sh -c "echo hi; sleep 60"</span>
+      <input class="mono-input" bind:value={command} aria-invalid={commandError !== ""} /></label>
+    {#if commandError}
+      <div class="err small">{commandError}</div>
+    {:else if commandArgs.length}
+      <div class="args" aria-label="Arguments">
+        {#each commandArgs as a}<span class="arg">{a === "" ? "(empty)" : a}</span>{/each}
+      </div>
+    {/if}
     {#if error}<div class="err">{error}</div>{/if}
     <div class="actions">
       <button type="button" onclick={onClose}>Cancel</button>
-      <button class="primary" type="submit" disabled={busy || !image.trim()}>{busy ? "Starting…" : "Run"}</button>
+      <button class="primary" type="submit" disabled={busy || !image.trim() || commandError !== ""}>{busy ? "Starting…" : "Run"}</button>
     </div>
   </form>
 </div>
@@ -77,4 +97,11 @@
   textarea { resize: vertical; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
   .err { color: var(--danger); white-space: pre-line; }
+  .small { font-size: 12px; margin-top: -4px; }
+  .mono-input { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
+  .args { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -4px; }
+  .arg {
+    font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; white-space: pre;
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px;
+  }
 </style>

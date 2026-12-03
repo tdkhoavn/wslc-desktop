@@ -119,8 +119,38 @@ pub async fn inspect(state: State<'_, AppState>, id: String) -> CmdResult<serde_
     Ok(wslc(&state)?.inspect(&id).await?)
 }
 
+/// The Run form as the UI sends it: the command is one line, as typed.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunForm {
+    image: String,
+    name: Option<String>,
+    ports: Vec<String>,
+    env: Vec<String>,
+    volumes: Vec<String>,
+    command: String,
+}
+
+fn split_command(line: &str) -> CmdResult<Vec<String>> {
+    wslc::parse::split_command(line).map_err(|e| CmdError { code: None, message: format!("Command: {e}") })
+}
+
+/// Arguments the Run form's command line splits into, for the form's preview.
 #[tauri::command]
-pub async fn run_container(state: State<'_, AppState>, spec: RunSpec) -> CmdResult<String> {
+pub fn preview_command(line: String) -> CmdResult<Vec<String>> {
+    split_command(&line)
+}
+
+#[tauri::command]
+pub async fn run_container(state: State<'_, AppState>, form: RunForm) -> CmdResult<String> {
+    let spec = RunSpec {
+        command: split_command(&form.command)?,
+        image: form.image,
+        name: form.name,
+        ports: form.ports,
+        env: form.env,
+        volumes: form.volumes,
+    };
     Ok(wslc(&state)?.run(&spec).await?)
 }
 

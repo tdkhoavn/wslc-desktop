@@ -42,13 +42,14 @@ export interface LogLine {
   text: string;
 }
 
-export interface RunSpec {
+export interface RunForm {
   image: string;
   name?: string;
   ports: string[];
   env: string[];
   volumes: string[];
-  command: string[];
+  /** One line as typed; split into arguments with shell-style quoting by the backend. */
+  command: string;
 }
 
 export interface CmdError {
@@ -87,7 +88,9 @@ export const api = {
   removeContainer: (id: string, force: boolean) => invoke<void>("remove_container", { id, force }),
   removeImage: (reference: string, force: boolean) => invoke<void>("remove_image", { reference, force }),
   inspect: (id: string) => invoke<unknown>("inspect", { id }),
-  run: (spec: RunSpec) => invoke<string>("run_container", { spec }),
+  run: (form: RunForm) => invoke<string>("run_container", { form }),
+  /** The arguments a command line splits into; rejects on an unterminated quote. */
+  previewCommand: (line: string) => invoke<string[]>("preview_command", { line }),
   openSettingsFile: () => invoke<void>("open_settings_file"),
   runWslUpdate: () => invoke<void>("run_wsl_update"),
 
