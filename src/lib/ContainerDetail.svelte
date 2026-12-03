@@ -1,9 +1,15 @@
 <script lang="ts">
   import { api, errorMessage, type Container } from "./api";
   import LogsView from "./LogsView.svelte";
+  import TerminalView from "./TerminalView.svelte";
 
   let { container, onClose }: { container: Container; onClose: () => void } = $props();
-  let tab = $state<"logs" | "inspect">("logs");
+  let tab = $state<"logs" | "terminal" | "inspect">("logs");
+  // The terminal stays mounted once opened, so switching tabs keeps its session.
+  let terminalOpened = $state(false);
+  $effect(() => {
+    if (tab === "terminal") terminalOpened = true;
+  });
   let inspected = $state<string>("");
   let inspectError = $state("");
 
@@ -30,14 +36,22 @@
   </header>
   <nav>
     <button class:active={tab === "logs"} onclick={() => (tab = "logs")}>Logs</button>
+    <button class:active={tab === "terminal"} onclick={() => (tab = "terminal")}>Terminal</button>
     <button class:active={tab === "inspect"} onclick={() => (tab = "inspect")}>Inspect</button>
   </nav>
   <div class="body">
+    {#if terminalOpened}
+      <div class="tab-page" class:hidden={tab !== "terminal"}>
+        {#key container.id}
+          <TerminalView containerId={container.id} running={container.state === "running"} visible={tab === "terminal"} />
+        {/key}
+      </div>
+    {/if}
     {#if tab === "logs"}
       {#key container.id}<LogsView containerId={container.id} />{/key}
-    {:else if inspectError}
+    {:else if tab === "inspect" && inspectError}
       <div class="err">{inspectError}</div>
-    {:else}
+    {:else if tab === "inspect"}
       <pre class="mono">{inspected || "Loading…"}</pre>
     {/if}
   </div>
@@ -56,4 +70,6 @@
     border-radius: 6px; padding: 10px;
   }
   .err { color: var(--danger); padding: 8px 0; }
+  .tab-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .tab-page.hidden { display: none; }
 </style>

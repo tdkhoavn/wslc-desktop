@@ -6,9 +6,13 @@ mod job;
 mod model;
 pub mod parse;
 mod stream;
+#[cfg(windows)]
+mod tty;
 
 pub use model::*;
 pub use stream::LineStream;
+#[cfg(windows)]
+pub use tty::{Tty, TtySession};
 
 use std::path::{Path, PathBuf};
 use tokio::process::Command;
@@ -197,6 +201,18 @@ impl Wslc {
     pub fn pull(&self, reference: &str) -> Result<LineStream<LogLine>> {
         LineStream::spawn(self.command(["pull", reference]), |src, line| Some(parse::log_line(src, line, false)))
     }
+
+    /// Opens an interactive terminal (`exec -it`) running `command` in a Container.
+    #[cfg(windows)]
+    pub fn exec_tty(&self, id: &str, command: &[String], rows: u16, cols: u16) -> Result<TtySession> {
+        Tty::spawn(&self.exe, &exec_tty_args(id, command), rows, cols)
+    }
+}
+
+pub fn exec_tty_args(id: &str, command: &[String]) -> Vec<String> {
+    let mut args = vec!["exec".into(), "--interactive".into(), "--tty".into(), id.into()];
+    args.extend(command.iter().cloned());
+    args
 }
 
 pub fn run_args(spec: &RunSpec) -> Vec<String> {

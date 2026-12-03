@@ -12,6 +12,7 @@ pub struct AppState {
     pub wslc: Option<wslc::Wslc>,
     pub watcher: watcher::Watcher,
     pub streams: commands::Streams,
+    pub terminals: commands::Terminals,
 }
 
 pub fn show_main_window(app: &AppHandle) {
@@ -33,6 +34,7 @@ pub fn run() {
             wslc: wslc::Wslc::locate().ok(),
             watcher: Default::default(),
             streams: Default::default(),
+            terminals: Default::default(),
         })
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show WSLC Desktop", true, None::<&str>)?;
@@ -65,6 +67,7 @@ pub fn run() {
                 let state = window.state::<AppState>();
                 state.watcher.stop();
                 state.streams.stop_all();
+                state.terminals.stop_all();
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -78,6 +81,10 @@ pub fn run() {
             commands::remove_image,
             commands::inspect,
             commands::run_container,
+            commands::terminal_start,
+            commands::terminal_write,
+            commands::terminal_resize,
+            commands::terminal_stop,
             commands::preview_command,
             commands::pull_image,
             commands::logs_start,

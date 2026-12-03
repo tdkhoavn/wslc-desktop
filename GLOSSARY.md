@@ -35,3 +35,7 @@ _Avoid_: exposed port, port forward
 **Container Logs**:
 The accumulated stdout/stderr output of a Container's main process, as recorded by WSLC.
 _Avoid_: console, output
+
+**Terminal**:
+An interactive process started inside a running Container (`wslc exec -it`, `sh` by default) and shown in the app. It ends when its process exits, when the user disconnects, or when the window is closed to the tray. It is separate from the Container's main process, so ending it never stops the Container.
+_Avoid_: console, shell (the command may not be a shell), attach (attaching joins the main process instead)

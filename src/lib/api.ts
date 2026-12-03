@@ -108,6 +108,29 @@ export const api = {
     return () => void invoke("stream_stop", { stream });
   },
 
+  /**
+   * Opens an interactive terminal (`exec -it`) running `command` in a running container.
+   * `onOutput` gets raw terminal bytes; `onExit` gets the exit code once the process ends.
+   */
+  async openTerminal(
+    id: string,
+    command: string,
+    size: { rows: number; cols: number },
+    onOutput: (bytes: Uint8Array) => void,
+    onExit: (code: number | null) => void,
+  ): Promise<Terminal> {
+    const out = new Channel<ArrayBuffer | number[]>();
+    out.onmessage = (b) => onOutput(b instanceof ArrayBuffer ? new Uint8Array(b) : Uint8Array.from(b));
+    const exit = new Channel<number | null>();
+    exit.onmessage = onExit;
+    const terminal = await invoke<number>("terminal_start", { id, command, ...size, onOutput: out, onExit: exit });
+    return {
+      write: (data) => invoke<void>("terminal_write", { terminal, data }),
+      resize: (rows, cols) => invoke<void>("terminal_resize", { terminal, rows, cols }),
+      stop: () => invoke<void>("terminal_stop", { terminal }),
+    };
+  },
+
   /** Session State changes pushed by the Rust watcher. */
   onSessionState(cb: (s: SessionState) => void): Promise<UnlistenFn> {
     return listen<SessionState>("session-state", (e) => cb(e.payload));
@@ -120,3 +143,9 @@ export const api = {
     });
   },
 };
+
+export interface Terminal {
+  write(data: string): Promise<void>;
+  resize(rows: number, cols: number): Promise<void>;
+  stop(): Promise<void>;
+}

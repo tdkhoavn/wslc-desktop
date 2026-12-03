@@ -164,3 +164,12 @@ fn run_args() {
         ["run", "--detach", "--name", "web", "--publish", "8080:80", "--env", "A=1", "--volume", r"C:\site:/usr/share/nginx/html", "nginx:alpine"]
     );
 }
+
+#[test]
+fn exec_tty_args() {
+    let cmd = wslc::parse::split_command("sh -c 'echo hi'").unwrap();
+    assert_eq!(
+        wslc::exec_tty_args("web", &cmd),
+        ["exec", "--interactive", "--tty", "web", "sh", "-c", "echo hi"]
+    );
+}

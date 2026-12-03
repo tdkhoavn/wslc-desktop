@@ -12,8 +12,20 @@
 
 use tokio::process::Child;
 
-#[cfg(windows)]
+/// Puts a tokio child process in the job.
 pub(crate) fn adopt(child: &Child) {
+    #[cfg(windows)]
+    if let Some(process) = child.raw_handle() {
+        adopt_handle(process);
+    }
+    #[cfg(not(windows))]
+    let _ = child;
+}
+
+/// Puts a process, given by its handle, in the job. Best effort: if this fails
+/// the caller's own cleanup (`kill_on_drop`, killing the pty child) still applies.
+#[cfg(windows)]
+pub(crate) fn adopt_handle(process: std::os::windows::io::RawHandle) {
     use std::sync::OnceLock;
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -44,11 +56,5 @@ pub(crate) fn adopt(child: &Child) {
     if job == 0 {
         return;
     }
-    if let Some(process) = child.raw_handle() {
-        // Best effort: if it fails the child still has kill_on_drop.
-        unsafe { AssignProcessToJobObject(job as _, process as _) };
-    }
+    unsafe { AssignProcessToJobObject(job as _, process as _) };
 }
-
-#[cfg(not(windows))]
-pub(crate) fn adopt(_child: &Child) {}

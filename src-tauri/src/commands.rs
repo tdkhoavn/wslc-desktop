@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::async_runtime::JoinHandle;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use wslc::{Container, ContainerAction, Image, LogLine, RunSpec, SessionState, Version, Wslc};
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,6 +68,7 @@ pub async fn session_stop(app: AppHandle, state: State<'_, AppState>) -> CmdResu
     // Stop watching first: a refresh racing with the terminate would start the Session again.
     state.watcher.stop();
     state.streams.stop_all();
+    state.terminals.stop_all();
     let result = wslc(&state)?.stop_session().await;
     state.watcher.start(app);
     Ok(result?)
@@ -261,5 +262,80 @@ pub async fn run_wsl_update() -> CmdResult<()> {
         Ok(())
     } else {
         Err(CmdError { code: None, message: "wsl --update was cancelled or failed".into() })
+    }
+}
+
+/// Open interactive terminals (`exec -it`), by ID.
+#[derive(Default)]
+pub struct Terminals {
+    next: AtomicU64,
+    open: Mutex<HashMap<u64, std::sync::Arc<wslc::Tty>>>,
+}
+
+impl Terminals {
+    fn get(&self, id: u64) -> Option<std::sync::Arc<wslc::Tty>> {
+        self.open.lock().unwrap().get(&id).cloned()
+    }
+
+    pub fn stop_all(&self) {
+        for (_, t) in self.open.lock().unwrap().drain() {
+            t.kill();
+        }
+    }
+}
+
+/// Opens a terminal running `command` (shell-style quoting) in a running Container.
+/// Output bytes go to `on_output`, then the exit code to `on_exit`. Returns a
+/// terminal ID for `terminal_write`, `terminal_resize` and `terminal_stop`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)] // Tauri commands take their arguments flat.
+pub async fn terminal_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    command: String,
+    rows: u16,
+    cols: u16,
+    on_output: Channel,
+    on_exit: Channel<Option<u32>>,
+) -> CmdResult<u64> {
+    let command = wslc::parse::split_command(&command).map_err(|message| CmdError { code: None, message })?;
+    if command.is_empty() {
+        return Err(CmdError { code: None, message: "Enter a command to run, such as sh".into() });
+    }
+    let wslc::TtySession { tty, mut output, exit } = wslc(&state)?.exec_tty(&id, &command, rows, cols)?;
+    let terminal = state.terminals.next.fetch_add(1, Ordering::Relaxed);
+    state.terminals.open.lock().unwrap().insert(terminal, tty);
+    tauri::async_runtime::spawn(async move {
+        while let Some(bytes) = output.recv().await {
+            let _ = on_output.send(tauri::ipc::InvokeResponseBody::Raw(bytes));
+        }
+        let code = exit.await.ok().flatten();
+        app.state::<AppState>().terminals.open.lock().unwrap().remove(&terminal);
+        let _ = on_exit.send(code);
+    });
+    Ok(terminal)
+}
+
+#[tauri::command]
+pub fn terminal_write(state: State<'_, AppState>, terminal: u64, data: String) -> CmdResult<()> {
+    match state.terminals.get(terminal) {
+        Some(t) => Ok(t.write(data.as_bytes())?),
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+pub fn terminal_resize(state: State<'_, AppState>, terminal: u64, rows: u16, cols: u16) -> CmdResult<()> {
+    match state.terminals.get(terminal) {
+        Some(t) => Ok(t.resize(rows, cols)?),
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+pub fn terminal_stop(state: State<'_, AppState>, terminal: u64) {
+    if let Some(t) = state.terminals.get(terminal) {
+        t.kill();
     }
 }
