@@ -2,6 +2,7 @@
 //!
 //! Everything goes through the `wslc` CLI against the user's Default Session.
 
+mod job;
 mod model;
 pub mod parse;
 mod stream;
@@ -87,7 +88,9 @@ impl Wslc {
         I: IntoIterator<Item = S>,
         S: AsRef<std::ffi::OsStr>,
     {
-        let out = self.command(args).output().await?;
+        let child = self.command(args).spawn()?;
+        job::adopt(&child);
+        let out = child.wait_with_output().await?;
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
         if out.status.success() {
             Ok(stdout)

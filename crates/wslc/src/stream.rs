@@ -16,6 +16,7 @@ impl<T: Send + 'static> LineStream<T> {
         F: Fn(LogSource, &str) -> Option<T> + Send + Sync + 'static,
     {
         let mut child = cmd.spawn()?;
+        crate::job::adopt(&child);
         let (tx, rx) = mpsc::channel(256);
         let map = std::sync::Arc::new(map);
         if let Some(out) = child.stdout.take() {
